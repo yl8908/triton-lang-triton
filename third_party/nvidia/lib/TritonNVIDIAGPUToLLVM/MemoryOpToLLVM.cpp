@@ -92,8 +92,7 @@ public:
         // duplicated elements from shared memory and throw them away.
         // It might be better to use ldmatrix.x2 in such a case instead of
         // abandoning elements.
-        canUseLdmatrixLL &=
-            srcTy.getShape()[0] >= 32 && srcTy.getShape()[1] >= 16;
+        canUseLdmatrixLL &= srcTy.getShape()[kOrder] >= 32;
       }
       // Limitation 9 [TODO: remove]:
       // If we remove this one, ldmatrix will IMA. It can probably be relaxed
