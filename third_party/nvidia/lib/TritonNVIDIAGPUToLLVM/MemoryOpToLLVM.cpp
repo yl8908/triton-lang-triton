@@ -81,19 +81,16 @@ public:
       // memory, transpose, or non-16-bit types
       auto canUseLdmatrixLL =
           canUseLdmatrixLegacy && bitwidth == 16 && !needTrans;
-      if (dot.getOpIdx() == 0) {
-        canUseLdmatrixLL &=
-            srcTy.getShape()[0] >= 16 && srcTy.getShape()[1] >= 16;
-      } else {
-        // Limitation 8 [TODO: remove]: Due to the use of ldmatrix.x4, we need
-        // to read 4 tiles. For opIdx=1, a single warp load four consecutive
-        // tiles along the K dimension, so the minimum K size is 4 * 8 = 32.
-        // The legacy path doesn't have this limitation because it reads
-        // duplicated elements from shared memory and throw them away.
-        // It might be better to use ldmatrix.x2 in such a case instead of
-        // abandoning elements.
-        canUseLdmatrixLL &= srcTy.getShape()[kOrder] >= 32;
-      }
+      canUseLdmatrixLL &=
+          srcTy.getShape()[0] >= 16 && srcTy.getShape()[1] >= 16;
+      // Limitation 8 [TODO: remove]: Due to the use of ldmatrix.x4, we need
+      // to read 4 tiles. For opIdx=1, a single warp load four consecutive
+      // tiles along the K dimension, so the minimum K size is 4 * 8 = 32.
+      // The legacy path doesn't have this limitation because it reads
+      // duplicated elements from shared memory and throw them away.
+      // It might be better to use ldmatrix.x2 in such a case instead of
+      // abandoning elements.
+      canUseLdmatrixLL &= srcTy.getShape()[kOrder] >= 32;
       // Limitation 9 [TODO: remove]:
       // If we remove this one, ldmatrix will IMA. It can probably be relaxed
       // though. Remove this constraint after all other limitations have been
