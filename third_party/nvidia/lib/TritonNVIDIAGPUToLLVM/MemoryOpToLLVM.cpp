@@ -75,28 +75,31 @@ public:
       auto perPhase = shared.getPerPhase();
       canUseLdmatrixLegacy &=
           dstTy.getRank() <= 2 && (maxPhase / perPhase <= 8);
-      auto allocShape = srcTy.getAllocShape();
       auto shape = srcTy.getShape();
+      auto allocShape = srcTy.getAllocShape();
       // Limitation 7 [TODO: remove]: The LL-path doesn't support sliced shared
       // memory, transpose, or non-16-bit types
       auto canUseLdmatrixLL =
           canUseLdmatrixLegacy && bitwidth == 16 && !needTrans;
-      canUseLdmatrixLL &=
-          srcTy.getShape()[0] >= 16 && srcTy.getShape()[1] >= 16;
-      // Limitation 8 [TODO: remove]: Due to the use of ldmatrix.x4, we need
-      // to read 4 tiles. For opIdx=1, a single warp load four consecutive
-      // tiles along the K dimension, so the minimum K size is 4 * 8 = 32.
-      // The legacy path doesn't have this limitation because it reads
-      // duplicated elements from shared memory and throw them away.
-      // It might be better to use ldmatrix.x2 in such a case instead of
-      // abandoning elements.
-      canUseLdmatrixLL &= srcTy.getShape()[kOrder] >= 32;
+      if (dot.getOpIdx() == 0) {
+        canUseLdmatrixLL &= shape[0] >= 16 && shape[1] >= 16;
+      } else {
+        // Limitation 8 [TODO: remove]: Due to the use of ldmatrix.x4, we need
+        // to read 4 tiles. For opIdx=1, a single warp load four consecutive
+        // tiles along the K dimension, so the minimum K size is 4 * 8 = 32.
+        // The legacy path doesn't have this limitation because it reads
+        // duplicated elements from shared memory and throw them away.
+        // It might be better to use ldmatrix.x2 in such a case instead of
+        // abandoning elements.
+        canUseLdmatrixLL &= shape[0] >= 32 && shape[1] >= 16;
+      }
       // Limitation 9 [TODO: remove]:
       // If we remove this one, ldmatrix will IMA. It can probably be relaxed
       // though. Remove this constraint after all other limitations have been
       // resolved
       canUseLdmatrixLegacy &=
-          srcTy.getShape()[0] >= 8 && srcTy.getShape()[1] >= 4 * kWidth;
+          srcTy.getShape()[0] >= 8 && srcTy.getShape()[1] >= 4 * kWidth &&
+          isSimpleSharedMemoryAccess(shape, allocShape, shared);
       if (canUseLdmatrixLL) {
         return lowerSharedToDotOperandLL(op, adaptor, getTypeConverter(),
                                          rewriter);
@@ -149,17 +152,20 @@ private:
     auto srcTy = cast<MemDescType>(op.getSrc().getType());
     auto dot = cast<DotOperandEncodingAttr>(dstTy.getEncoding());
     auto shared = cast<SharedEncodingAttr>(srcTy.getEncoding());
+    auto order = shared.getOrder();
     auto shape = dstTy.getShape();
-    auto layout = chooseLdMatrixLayout(ctx, shared, dot, shape);
+    auto allocShape = srcTy.getAllocShape();
+    auto dotLdmatrixLayout = chooseLdMatrixLayout(ctx, shared, dot, shape);
+    auto sharedLayout = toLinearLayout(shape, shared);
+    auto layout = dotLdmatrixLayout.invertAndCompose(*sharedLayout);
     auto llvmElemTy = typeConverter->convertType(dstTy.getElementType());
     auto smemObj = LLVM::getSharedMemoryObjectFromStruct(loc, adaptor.getSrc(),
                                                          llvmElemTy, rewriter);
-    auto smemPtrTy = ptr_ty(ctx, 3);
-
     auto kRegister = str_attr("register");
     auto kLane = str_attr("lane");
     auto kWarp = str_attr("warp");
     auto kBlock = str_attr("block");
+    auto smemOffset = smemObj.getOffsets();
 
     auto [laneId, warpId, blockId] =
         emitHardwareTuple(loc, rewriter, targetInfo, /*withCTAOffset=*/0,
@@ -176,6 +182,7 @@ private:
     auto matTy =
         LLVM::LLVMStructType::getLiteral(ctx, SmallVector<Type>(4, i32_ty));
     SmallVector<Value> elemsI32;
+    auto smemPtrTy = ptr_ty(ctx, 3);
     for (int i = 0; i < numRegs; i += vecSize) {
       auto regOffset =
           layout.apply({{kRegister, i}, {kLane, 0}, {kWarp, 0}, {kBlock, 0}})[0]
