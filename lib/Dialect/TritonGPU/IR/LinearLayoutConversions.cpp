@@ -1100,9 +1100,9 @@ LinearLayout chooseStMatrixLayoutNoLeadingOffset(MLIRContext *ctx,
           {{S("offset"), ret.getTotalOutDimSize()}, {S("iteration"), 1}});
 }
 
-LinearLayout chooseLdMatrixLayoutNoLeadingOffset(MLIRContext *ctx,
-                                                 DotOperandEncodingAttr dot,
-                                                 ArrayRef<int64_t> shape) {
+LinearLayout chooseDotLdMatrixLayout(DotOperandEncodingAttr dot,
+                                     ArrayRef<int64_t> shape) {
+  auto ctx = dot.getContext();
   auto mma = cast<NvidiaMmaEncodingAttr>(dot.getParent());
   auto rank = shape.size();
   auto opIdx = dot.getOpIdx();
@@ -1117,8 +1117,8 @@ LinearLayout chooseLdMatrixLayoutNoLeadingOffset(MLIRContext *ctx,
 
   std::vector<std::vector<int>> basesReg = {{0, 1}, {0, 2}, {0, 4}};
   std::vector<std::vector<int>> basesLane;
-  int tileSize;
-  // Construct a 16x16 tile consisting of 4 sub-tiles to use ldmatrix
+  int numTileCols;
+  // Construct a tile consisting of 4 8x8 sub-tiles to use ldmatrix
   // efficiently. opIdx=0 and opIdx=1 are handled differently.
   if (opIdx == 0) {
     // The matrix elements of thread 0 are distributed in the following pattern:
@@ -1127,21 +1127,20 @@ LinearLayout chooseLdMatrixLayoutNoLeadingOffset(MLIRContext *ctx,
     //   row0  reg[0-1]   reg[4-5]
     //   row8  reg[2-3]   reg[6-7]
     basesLane = {{1, 0}, {2, 0}, {4, 0}, {8, 0}, {0, 8}};
-    tileSize = 16;
+    numTileCols = 16;
   } else {
     // The matrix elements of thread 0 are distributed in the following pattern:
     //
     //           col0       col8      col16    col24
     //   row0  reg[0-1]   reg[2-3]  reg[4-5]  reg[6-7]
-    // 8x8
     basesLane = {{1, 0}, {2, 0}, {4, 0}, {0, 8}, {0, 16}};
-    tileSize = 32;
+    numTileCols = 32;
   }
   // Expand the `register` dimension so the size of columns matches `K`.
-  for (int logCol = 0; logCol < llvm::Log2_32(shape[kDim] / tileSize);
+  for (int logCol = 0; logCol < llvm::Log2_32(shape[kDim] / numTileCols);
        logCol++) {
     int col = 1 << logCol;
-    basesReg.push_back({0, tileSize * col});
+    basesReg.push_back({0, numTileCols * col});
   }
   auto layout = LinearLayout(
       {{kReg, basesReg}, {kLane, basesLane}, {kWarp, {}}}, {kOuter, kInner});
@@ -1164,13 +1163,9 @@ LinearLayout chooseStMatrixLayout(MLIRContext *ctx, RankedTensorType tensorTy,
     return chooseStMatrixLayoutLeadingOffset(ctx, tensorTy, swizzleByteSize);
 }
 
-LinearLayout chooseLdMatrixLayout(MLIRContext *ctx, Attribute sharedEnc,
-                                  Attribute dotEnc, ArrayRef<int64_t> shape) {
-  auto shared = cast<SharedEncodingAttr>(sharedEnc);
-  auto dot = cast<DotOperandEncodingAttr>(dotEnc);
-  assert(!shared.getHasLeadingOffset() &&
-         "Ldmatrix does not support leading offset yet");
-  return chooseLdMatrixLayoutNoLeadingOffset(ctx, dot, shape);
+LinearLayout chooseLdMatrixLayout(Attribute enc, ArrayRef<int64_t> shape) {
+  auto dot = cast<DotOperandEncodingAttr>(enc);
+  return chooseDotLdMatrixLayout(dot, shape);
 }
 
 } // namespace mlir::triton::gpu
