@@ -1170,7 +1170,7 @@ LinearLayout chooseLdMatrixLayout(MLIRContext *ctx, Attribute sharedEnc,
   auto dot = cast<DotOperandEncodingAttr>(dotEnc);
   assert(!shared.getHasLeadingOffset() &&
          "Ldmatrix does not support leading offset yet");
-  return chooseLdMatrixLayoutNoLeadingOffset(ctx, shared, dot, shape);
+  return chooseLdMatrixLayoutNoLeadingOffset(ctx, dot, shape);
 }
 
 } // namespace mlir::triton::gpu
