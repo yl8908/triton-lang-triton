@@ -80,7 +80,8 @@ public:
       // Limitation 7 [TODO: remove]: The LL-path doesn't support sliced shared
       // memory, transpose, or non-16-bit types
       auto canUseLdmatrixLL =
-          canUseLdmatrixLegacy && bitwidth == 16 && !needTrans;
+          canUseLdmatrixLegacy && bitwidth == 16 && !needTrans &&
+          isSimpleSharedMemoryAccess(shape, allocShape, shared);
       if (dot.getOpIdx() == 0) {
         canUseLdmatrixLL &= shape[0] >= 16 && shape[1] >= 16;
       } else {
@@ -98,8 +99,7 @@ public:
       // though. Remove this constraint after all other limitations have been
       // resolved
       canUseLdmatrixLegacy &=
-          srcTy.getShape()[0] >= 8 && srcTy.getShape()[1] >= 4 * kWidth &&
-          isSimpleSharedMemoryAccess(shape, allocShape, shared);
+          srcTy.getShape()[0] >= 8 && srcTy.getShape()[1] >= 4 * kWidth;
       if (canUseLdmatrixLL) {
         return lowerSharedToDotOperandLL(op, adaptor, getTypeConverter(),
                                          rewriter);
