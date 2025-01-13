@@ -1126,7 +1126,7 @@ LinearLayout chooseLdMatrixLayoutNoLeadingOffset(MLIRContext *ctx,
     //           col0       col8
     //   row0  reg[0-1]   reg[4-5]
     //   row8  reg[2-3]   reg[6-7]
-    basesLane = {{0, 1}, {0, 2}, {0, 4}, {0, 8}, {8, 0}};
+    basesLane = {{1, 0}, {2, 0}, {4, 0}, {8, 0}, {0, 8}};
     tileSize = 16;
   } else {
     // The matrix elements of thread 0 are distributed in the following pattern:
@@ -1134,7 +1134,7 @@ LinearLayout chooseLdMatrixLayoutNoLeadingOffset(MLIRContext *ctx,
     //           col0       col8      col16    col24
     //   row0  reg[0-1]   reg[2-3]  reg[4-5]  reg[6-7]
     // 8x8
-    basesLane = {{0, 1}, {0, 2}, {0, 4}, {0, 8}, {0, 16}};
+    basesLane = {{1, 0}, {2, 0}, {4, 0}, {0, 8}, {0, 16}};
     tileSize = 32;
   }
   // Expand the `register` dimension so the size of columns matches `K`.
