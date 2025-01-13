@@ -154,40 +154,70 @@ private:
     auto shared = cast<SharedEncodingAttr>(srcTy.getEncoding());
     auto order = shared.getOrder();
     auto shape = dstTy.getShape();
-    auto allocShape = srcTy.getAllocShape();
-    auto dotLdmatrixLayout = chooseLdMatrixLayout(dot, shape);
+
+    auto ldmatrixLayout = chooseLdMatrixLayout(dot, shape);
     auto sharedLayout = toLinearLayout(shape, shared);
-    auto layout = dotLdmatrixLayout.invertAndCompose(*sharedLayout);
+    auto ldmatrixToSharedLayout =
+        ldmatrixLayout.invertAndCompose(*sharedLayout);
+
     auto llvmElemTy = typeConverter->convertType(dstTy.getElementType());
+    auto rank = dstTy.getRank();
+    auto allocShape = srcTy.getAllocShape();
+    auto allocSharedLayout = toLinearLayout(allocShape.take_back(rank), shared,
+                                            llvmElemTy.getIntOrFloatBitWidth());
+    auto invertAllocSharedLayout = allocSharedLayout->invert();
+
     auto smemObj = LLVM::getSharedMemoryObjectFromStruct(loc, adaptor.getSrc(),
                                                          llvmElemTy, rewriter);
     auto kRegister = str_attr("register");
     auto kLane = str_attr("lane");
     auto kWarp = str_attr("warp");
     auto kBlock = str_attr("block");
-    auto smemOffset = smemObj.getOffsets();
+    auto smemOffsets = smemObj.getOffsets();
+    auto smemStrides = smemObj.getStrides();
 
     auto [laneId, warpId, blockId] =
         emitHardwareTuple(loc, rewriter, targetInfo, /*withCTAOffset=*/0,
-                          layout.getInDimSize(kLane));
+                          ldmatrixToSharedLayout.getInDimSize(kLane));
 
-    auto regBase = applyLinearLayout(loc, rewriter, layout,
+    auto regBase = applyLinearLayout(loc, rewriter, ldmatrixToSharedLayout,
                                      {{kRegister, i32_val(0)},
                                       {kLane, laneId},
                                       {kWarp, warpId},
                                       {kBlock, i32_val(0)}})[0]
                        .second;
-    auto numRegs = layout.getInDimSize(kRegister);
-    auto vecSize = layout.getNumConsecutiveInOut();
+    auto numRegs = ldmatrixToSharedLayout.getInDimSize(kRegister);
+    auto vecSize = ldmatrixToSharedLayout.getNumConsecutiveInOut();
     auto matTy =
         LLVM::LLVMStructType::getLiteral(ctx, SmallVector<Type>(4, i32_ty));
     SmallVector<Value> elemsI32;
     auto smemPtrTy = ptr_ty(ctx, 3);
     for (int i = 0; i < numRegs; i += vecSize) {
-      auto regOffset =
-          layout.apply({{kRegister, i}, {kLane, 0}, {kWarp, 0}, {kBlock, 0}})[0]
-              .second;
-      Value offset = xor_(regBase, i32_val(regOffset));
+      Value offset;
+      if (isSimpleSharedMemoryAccess(shape, allocShape, shared)) {
+        auto regOffset =
+            ldmatrixToSharedLayout
+                .apply({{kRegister, i}, {kLane, 0}, {kWarp, 0}, {kBlock, 0}})[0]
+                .second;
+        offset = xor_(regBase, i32_val(regOffset));
+      } else {
+        auto multiDimTensorOffsets =
+            llvm::to_vector(applyLinearLayout(loc, rewriter, ldmatrixLayout,
+                                              {{kRegister, i32_val(i)},
+                                               {kLane, laneId},
+                                               {kWarp, warpId},
+                                               {kBlock, i32_val(0)}}));
+        for (auto i = 0; i < rank; i++) {
+          multiDimTensorOffsets[i].second =
+              add(multiDimTensorOffsets[i].second, smemOffsets[i]);
+        }
+        offset = applyLinearLayout(loc, rewriter, invertAllocSharedLayout,
+                                   multiDimTensorOffsets)[0]
+                     .second;
+        Value baseToAllocBaseDist =
+            mlir::dot(rewriter, loc, smemOffsets, smemStrides);
+        offset = sub(offset, baseToAllocBaseDist);
+      }
       auto vecAddr = gep(smemPtrTy, llvmElemTy, smemObj.getBase(), offset);
       vecAddr.setInbounds(true);
       auto ldMatrixOp = rewriter.create<nvgpu::LoadMatrixOp>(
