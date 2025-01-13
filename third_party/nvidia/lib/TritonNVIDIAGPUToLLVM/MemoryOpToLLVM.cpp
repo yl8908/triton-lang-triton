@@ -155,7 +155,7 @@ private:
     auto order = shared.getOrder();
     auto shape = dstTy.getShape();
     auto allocShape = srcTy.getAllocShape();
-    auto dotLdmatrixLayout = chooseLdMatrixLayout(ctx, shared, dot, shape);
+    auto dotLdmatrixLayout = chooseLdMatrixLayout(dot, shape);
     auto sharedLayout = toLinearLayout(shape, shared);
     auto layout = dotLdmatrixLayout.invertAndCompose(*sharedLayout);
     auto llvmElemTy = typeConverter->convertType(dstTy.getElementType());
