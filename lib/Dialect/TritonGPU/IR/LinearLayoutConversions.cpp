@@ -1112,12 +1112,10 @@ LinearLayout chooseDotLdMatrixLayout(DotOperandEncodingAttr dot,
   StringAttr kLane = S("lane");
   StringAttr kWarp = S("warp");
   StringAttr kBlock = S("block");
-  StringAttr kInner = opIdx == 0 ? S("dim1") : S("dim0");
-  StringAttr kOuter = opIdx == 0 ? S("dim0") : S("dim1");
-
-  auto basesReg = needTrans
-                      ? std::vector<std::vector<int>>{{1, 0}, {2, 0}, {4, 0}}
-                      : std::vector<std::vector<int>>{{0, 1}, {0, 2}, {0, 4}};
+  StringAttr kInner = opIdx == 0 ? (needTrans ? S("dim0") : S("dim1"))
+                                 : (needTrans ? S("dim1") : S("dim0"));
+  StringAttr kOuter = opIdx == 0 ? (needTrans ? S("dim1") : S("dim0"))
+                                 : (needTrans ? S("dim0") : S("dim1"));
 
   std::vector<std::vector<int>> basesLane;
   int numTileCols;
