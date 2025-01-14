@@ -163,7 +163,6 @@ private:
         ldmatrixLayout.invertAndCompose(*sharedLayout);
 
     auto llvmElemTy = typeConverter->convertType(dstTy.getElementType());
-    auto rank = dstTy.getRank();
     auto allocShape = srcTy.getAllocShape();
     auto allocSharedLayout =
         toLinearLayout(allocShape.take_back(rank), sharedEnc,
@@ -225,7 +224,7 @@ private:
       vecAddr.setInbounds(true);
 
       auto ldMatrixOp = rewriter.create<nvgpu::LoadMatrixOp>(
-          loc, matTy, vecAddr, /*needTrans=*/false);
+          loc, matTy, vecAddr, /*needTrans=*/needTrans);
       auto resV4 = ldMatrixOp.getResult();
       elemsI32.push_back(extract_val(i32_ty, resV4, 0));
       elemsI32.push_back(extract_val(i32_ty, resV4, 1));
