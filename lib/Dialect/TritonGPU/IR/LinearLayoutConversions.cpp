@@ -1106,17 +1106,17 @@ LinearLayout chooseDotLdMatrixLayout(DotOperandEncodingAttr dot,
   auto mma = cast<NvidiaMmaEncodingAttr>(dot.getParent());
   auto rank = shape.size();
   auto opIdx = dot.getOpIdx();
-  int kDim = (opIdx == 0) ? (needTrans ? rank - 1 : rank - 2)
-                          : (needTrans ? rank - 2 : rank - 1);
+  int kDim = (opIdx == 0) ? (needTrans ? rank - 2 : rank - 1)
+                          : (needTrans ? rank - 1 : rank - 2);
 
   StringAttr kReg = S("register");
   StringAttr kLane = S("lane");
   StringAttr kWarp = S("warp");
   StringAttr kBlock = S("block");
-  StringAttr kInner = (opIdx == 0) ? (needTrans ? S("dim1") : S("dim0"))
-                                   : (needTrans ? S("dim0") : S("dim1"));
-  StringAttr kOuter = (opIdx == 0) ? (needTrans ? S("dim0") : S("dim1"))
+  StringAttr kInner = (opIdx == 0) ? (needTrans ? S("dim0") : S("dim1"))
                                    : (needTrans ? S("dim1") : S("dim0"));
+  StringAttr kOuter = (opIdx == 0) ? (needTrans ? S("dim1") : S("dim0"))
+                                   : (needTrans ? S("dim0") : S("dim1"));
 
   std::vector<std::vector<int>> basesReg = {{0, 1}, {0, 2}, {0, 4}};
   std::vector<std::vector<int>> basesLane;
