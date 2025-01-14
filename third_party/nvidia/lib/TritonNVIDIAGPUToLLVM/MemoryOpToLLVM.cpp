@@ -157,7 +157,7 @@ private:
     auto noneKOrder = dotEnc.getOpIdx() == 0 ? rank - 2 : rank - 1;
     auto needTrans = kOrder != sharedEnc.getOrder()[0];
 
-    auto ldmatrixLayout = chooseLdMatrixLayout(dotEnc, shape, needTrans);
+    auto ldmatrixLayout = chooseLdMatrixLayout(dotEnc, shape);
     auto sharedLayout = toLinearLayout(shape, sharedEnc);
     auto ldmatrixToSharedLayout =
         ldmatrixLayout.invertAndCompose(*sharedLayout);
