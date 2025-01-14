@@ -50,6 +50,7 @@ public:
       auto kWidth = dotEnc.getKWidth();
       auto rank = dstTy.getRank();
       auto kOrder = dotEnc.getOpIdx() == 0 ? rank - 1 : rank - 2;
+      auto noneKOrder = dotEnc.getOpIdx() == 0 ? rank - 2 : rank - 1;
       auto needTrans = kOrder != sharedEnc.getOrder()[0];
       // Limitation 1: Cannot use ldmatrix if we need to transpose a non-fp16
       // matrix
@@ -79,10 +80,9 @@ public:
       auto allocShape = srcTy.getAllocShape();
       // Limitation 7 [TODO: remove]: The LL-path doesn't support  transpose, or
       // non-16-bit types
-      auto canUseLdmatrixLL =
-          canUseLdmatrixLegacy && bitwidth == 16 && !needTrans;
+      auto canUseLdmatrixLL = canUseLdmatrixLegacy && bitwidth == 16;
       if (dotEnc.getOpIdx() == 0) {
-        canUseLdmatrixLL &= shape[0] >= 16 && shape[1] >= 16;
+        canUseLdmatrixLL &= shape[kOrder] >= 16 && shape[noneKOrder] >= 16;
       } else {
         // Limitation 8 [TODO: remove]: Due to the use of ldmatrix.x4, we need
         // to read 4 tiles. For opIdx=1, a single warp load four consecutive
@@ -91,7 +91,7 @@ public:
         // duplicated elements from shared memory and throw them away.
         // It might be better to use ldmatrix.x2 in such a case instead of
         // abandoning elements.
-        canUseLdmatrixLL &= shape[0] >= 32 && shape[1] >= 16;
+        canUseLdmatrixLL &= shape[kOrder] >= 32 && shape[noneKOrder] >= 16;
       }
       // Limitation 9 [TODO: remove]:
       // If we remove this one, ldmatrix will IMA. It can probably be relaxed
@@ -149,11 +149,15 @@ private:
     auto loc = op.getLoc();
     auto dstTy = cast<RankedTensorType>(op.getType());
     auto srcTy = cast<MemDescType>(op.getSrc().getType());
-
     auto dotEnc = cast<DotOperandEncodingAttr>(dstTy.getEncoding());
     auto sharedEnc = cast<SharedEncodingAttr>(srcTy.getEncoding());
     auto shape = dstTy.getShape();
-    auto ldmatrixLayout = chooseLdMatrixLayout(dotEnc, shape);
+    auto rank = dstTy.getRank();
+    auto kOrder = dotEnc.getOpIdx() == 0 ? rank - 1 : rank - 2;
+    auto noneKOrder = dotEnc.getOpIdx() == 0 ? rank - 2 : rank - 1;
+    auto needTrans = kOrder != sharedEnc.getOrder()[0];
+
+    auto ldmatrixLayout = chooseLdMatrixLayout(dotEnc, shape, needTrans);
     auto sharedLayout = toLinearLayout(shape, sharedEnc);
     auto ldmatrixToSharedLayout =
         ldmatrixLayout.invertAndCompose(*sharedLayout);
@@ -214,7 +218,7 @@ private:
                                    multiDimTensorOffsets)[0]
                      .second;
         Value baseToAllocBaseDist =
-            mlir::dot(rewriter, loc, smemOffsets, smemStrides);
+            mlir::dot(rewriter, loc, smemObj.offsets, smemObj.strides);
         offset = sub(offset, baseToAllocBaseDist);
       }
       auto vecAddr = gep(smemPtrTy, llvmElemTy, smemObj.getBase(), offset);

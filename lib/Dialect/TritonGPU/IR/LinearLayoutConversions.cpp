@@ -1101,19 +1101,22 @@ LinearLayout chooseStMatrixLayoutNoLeadingOffset(MLIRContext *ctx,
 }
 
 LinearLayout chooseDotLdMatrixLayout(DotOperandEncodingAttr dot,
-                                     ArrayRef<int64_t> shape) {
+                                     ArrayRef<int64_t> shape, bool needTrans) {
   auto ctx = dot.getContext();
   auto mma = cast<NvidiaMmaEncodingAttr>(dot.getParent());
   auto rank = shape.size();
   auto opIdx = dot.getOpIdx();
-  int kDim = opIdx == 0 ? rank - 1 : rank - 2;
+  int kDim = (opIdx == 0) ? (needTrans ? rank - 1 : rank - 2)
+                          : (needTrans ? rank - 2 : rank - 1);
 
   StringAttr kReg = S("register");
   StringAttr kLane = S("lane");
   StringAttr kWarp = S("warp");
   StringAttr kBlock = S("block");
-  StringAttr kInner = opIdx == 0 ? S("dim1") : S("dim0");
-  StringAttr kOuter = opIdx == 0 ? S("dim0") : S("dim1");
+  StringAttr kInner = (opIdx == 0) ? (needTrans ? S("dim1") : S("dim0"))
+                                   : (needTrans ? S("dim0") : S("dim1"));
+  StringAttr kOuter = (opIdx == 0) ? (needTrans ? S("dim0") : S("dim1"))
+                                   : (needTrans ? S("dim1") : S("dim0"));
 
   std::vector<std::vector<int>> basesReg = {{0, 1}, {0, 2}, {0, 4}};
   std::vector<std::vector<int>> basesLane;
@@ -1163,9 +1166,10 @@ LinearLayout chooseStMatrixLayout(MLIRContext *ctx, RankedTensorType tensorTy,
     return chooseStMatrixLayoutLeadingOffset(ctx, tensorTy, swizzleByteSize);
 }
 
-LinearLayout chooseLdMatrixLayout(Attribute enc, ArrayRef<int64_t> shape) {
+LinearLayout chooseLdMatrixLayout(Attribute enc, ArrayRef<int64_t> shape,
+                                  bool needTrans) {
   auto dot = cast<DotOperandEncodingAttr>(enc);
-  return chooseDotLdMatrixLayout(dot, shape);
+  return chooseDotLdMatrixLayout(dot, shape, needTrans);
 }
 
 } // namespace mlir::triton::gpu
