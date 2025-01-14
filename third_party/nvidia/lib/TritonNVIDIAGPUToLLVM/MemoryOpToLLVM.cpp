@@ -42,15 +42,15 @@ public:
     if (isa<DotOperandEncodingAttr>(dstLayout) &&
         isa<NvidiaMmaEncodingAttr>(
             cast<DotOperandEncodingAttr>(dstLayout).getParent())) {
-      auto dot = cast<DotOperandEncodingAttr>(dstLayout);
-      auto mma = cast<NvidiaMmaEncodingAttr>(dot.getParent());
-      auto shared = cast<SharedEncodingAttr>(srcLayout);
+      auto dotEnc = cast<DotOperandEncodingAttr>(dstLayout);
+      auto mmaEnc = cast<NvidiaMmaEncodingAttr>(dotEnc.getParent());
+      auto sharedEnc = cast<SharedEncodingAttr>(srcLayout);
       auto bitwidth = dstTy.getElementTypeBitWidth();
       auto vecWidth = 32 / bitwidth;
-      auto kWidth = dot.getKWidth();
+      auto kWidth = dotEnc.getKWidth();
       auto rank = dstTy.getRank();
-      auto kOrder = dot.getOpIdx() == 0 ? rank - 1 : rank - 2;
-      auto needTrans = kOrder != shared.getOrder()[0];
+      auto kOrder = dotEnc.getOpIdx() == 0 ? rank - 1 : rank - 2;
+      auto needTrans = kOrder != sharedEnc.getOrder()[0];
       // Limitation 1: Cannot use ldmatrix if we need to transpose a non-fp16
       // matrix
       // Limitation 2: If kWidth is greater than the vector width of the dot
@@ -59,29 +59,29 @@ public:
       // supported yet
       auto canUseLdmatrixLegacy = (bitwidth == 16 || (!needTrans)) &&
                                   (kWidth == vecWidth) &&
-                                  (!shared.getHasLeadingOffset());
-      if (mma.isHopper()) {
+                                  (!sharedEnc.getHasLeadingOffset());
+      if (mmaEnc.isHopper()) {
         // Limitation 4 [TODO: remove]:
         // I think we should be able to remove this condition, but it's here
         // as the legacy ldmatrix path does not support it
         canUseLdmatrixLegacy &= srcTy.getElementTypeBitWidth() * kWidth == 32 &&
-                                dot.getOpIdx() == 0;
+                                dotEnc.getOpIdx() == 0;
       }
       // Limitation 5: If we perform swizzling, it must be done within a single
       // ldmatrix tile
       // Limitation 6 [TODO: remove]: Only support 2d matrices now but we should
       // be able to support 3D minor changes
-      auto maxPhase = shared.getMaxPhase();
-      auto perPhase = shared.getPerPhase();
+      auto maxPhase = sharedEnc.getMaxPhase();
+      auto perPhase = sharedEnc.getPerPhase();
       canUseLdmatrixLegacy &=
           dstTy.getRank() <= 2 && (maxPhase / perPhase <= 8);
       auto shape = srcTy.getShape();
       auto allocShape = srcTy.getAllocShape();
-      // Limitation 7 [TODO: remove]: The LL-path doesn't support sliced shared
-      // memory, transpose, or non-16-bit types
+      // Limitation 7 [TODO: remove]: The LL-path doesn't support  transpose, or
+      // non-16-bit types
       auto canUseLdmatrixLL =
           canUseLdmatrixLegacy && bitwidth == 16 && !needTrans;
-      if (dot.getOpIdx() == 0) {
+      if (dotEnc.getOpIdx() == 0) {
         canUseLdmatrixLL &= shape[0] >= 16 && shape[1] >= 16;
       } else {
         // Limitation 8 [TODO: remove]: Due to the use of ldmatrix.x4, we need
@@ -149,21 +149,22 @@ private:
     auto loc = op.getLoc();
     auto dstTy = cast<RankedTensorType>(op.getType());
     auto srcTy = cast<MemDescType>(op.getSrc().getType());
-    auto dot = cast<DotOperandEncodingAttr>(dstTy.getEncoding());
-    auto shared = cast<SharedEncodingAttr>(srcTy.getEncoding());
-    auto order = shared.getOrder();
+    auto dotEnc = cast<DotOperandEncodingAttr>(dstTy.getEncoding());
+    auto sharedEnc = cast<SharedEncodingAttr>(srcTy.getEncoding());
+    auto order = sharedEnc.getOrder();
     auto shape = dstTy.getShape();
 
-    auto ldmatrixLayout = chooseLdMatrixLayout(dot, shape);
-    auto sharedLayout = toLinearLayout(shape, shared);
+    auto ldmatrixLayout = chooseLdMatrixLayout(dotEnc, shape);
+    auto sharedLayout = toLinearLayout(shape, sharedEnc);
     auto ldmatrixToSharedLayout =
         ldmatrixLayout.invertAndCompose(*sharedLayout);
 
     auto llvmElemTy = typeConverter->convertType(dstTy.getElementType());
     auto rank = dstTy.getRank();
     auto allocShape = srcTy.getAllocShape();
-    auto allocSharedLayout = toLinearLayout(allocShape.take_back(rank), shared,
-                                            llvmElemTy.getIntOrFloatBitWidth());
+    auto allocSharedLayout =
+        toLinearLayout(allocShape.take_back(rank), sharedEnc,
+                       llvmElemTy.getIntOrFloatBitWidth());
     auto invertAllocSharedLayout = allocSharedLayout->invert();
 
     auto smemObj = LLVM::getSharedMemoryObjectFromStruct(loc, adaptor.getSrc(),
@@ -193,7 +194,7 @@ private:
     auto smemPtrTy = ptr_ty(ctx, 3);
     for (int i = 0; i < numRegs; i += vecSize) {
       Value offset;
-      if (isSimpleSharedMemoryAccess(shape, allocShape, shared)) {
+      if (isSimpleSharedMemoryAccess(shape, allocShape, sharedEnc)) {
         auto regOffset =
             ldmatrixToSharedLayout
                 .apply({{kRegister, i}, {kLane, 0}, {kWarp, 0}, {kBlock, 0}})[0]
