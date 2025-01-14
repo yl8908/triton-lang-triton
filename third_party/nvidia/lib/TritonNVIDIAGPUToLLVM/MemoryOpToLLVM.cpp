@@ -149,11 +149,10 @@ private:
     auto loc = op.getLoc();
     auto dstTy = cast<RankedTensorType>(op.getType());
     auto srcTy = cast<MemDescType>(op.getSrc().getType());
+
     auto dotEnc = cast<DotOperandEncodingAttr>(dstTy.getEncoding());
     auto sharedEnc = cast<SharedEncodingAttr>(srcTy.getEncoding());
-    auto order = sharedEnc.getOrder();
     auto shape = dstTy.getShape();
-
     auto ldmatrixLayout = chooseLdMatrixLayout(dotEnc, shape);
     auto sharedLayout = toLinearLayout(shape, sharedEnc);
     auto ldmatrixToSharedLayout =
@@ -220,6 +219,7 @@ private:
       }
       auto vecAddr = gep(smemPtrTy, llvmElemTy, smemObj.getBase(), offset);
       vecAddr.setInbounds(true);
+
       auto ldMatrixOp = rewriter.create<nvgpu::LoadMatrixOp>(
           loc, matTy, vecAddr, /*needTrans=*/false);
       auto resV4 = ldMatrixOp.getResult();
