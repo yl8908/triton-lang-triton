@@ -1117,6 +1117,7 @@ LinearLayout chooseDotLdMatrixLayout(DotOperandEncodingAttr dot,
   StringAttr kOuter = opIdx == 0 ? (needTrans ? S("dim1") : S("dim0"))
                                  : (needTrans ? S("dim0") : S("dim1"));
 
+  std::vector<std::vector<int>> basesReg = {{0, 1}, {0, 2}, {0, 4}};
   std::vector<std::vector<int>> basesLane;
   int numTileCols;
   // Construct a tile consisting of 4 8x8 sub-tiles to use ldmatrix
