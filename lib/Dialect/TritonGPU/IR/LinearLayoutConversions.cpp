@@ -1101,7 +1101,7 @@ LinearLayout chooseStMatrixLayoutNoLeadingOffset(MLIRContext *ctx,
 }
 
 LinearLayout chooseDotLdMatrixLayout(DotOperandEncodingAttr dot,
-                                     ArrayRef<int64_t> shape) {
+                                     ArrayRef<int64_t> shape, bool needTrans) {
   auto ctx = dot.getContext();
   auto mma = cast<NvidiaMmaEncodingAttr>(dot.getParent());
   auto rank = shape.size();
@@ -1115,7 +1115,10 @@ LinearLayout chooseDotLdMatrixLayout(DotOperandEncodingAttr dot,
   StringAttr kInner = opIdx == 0 ? S("dim1") : S("dim0");
   StringAttr kOuter = opIdx == 0 ? S("dim0") : S("dim1");
 
-  std::vector<std::vector<int>> basesReg = {{0, 1}, {0, 2}, {0, 4}};
+  auto basesReg = needTrans
+                      ? std::vector<std::vector<int>>{{1, 0}, {2, 0}, {4, 0}}
+                      : std::vector<std::vector<int>>{{0, 1}, {0, 2}, {0, 4}};
+
   std::vector<std::vector<int>> basesLane;
   int numTileCols;
   // Construct a tile consisting of 4 8x8 sub-tiles to use ldmatrix
@@ -1163,9 +1166,10 @@ LinearLayout chooseStMatrixLayout(MLIRContext *ctx, RankedTensorType tensorTy,
     return chooseStMatrixLayoutLeadingOffset(ctx, tensorTy, swizzleByteSize);
 }
 
-LinearLayout chooseLdMatrixLayout(Attribute enc, ArrayRef<int64_t> shape) {
+LinearLayout chooseLdMatrixLayout(Attribute enc, ArrayRef<int64_t> shape,
+                                  bool needTrans) {
   auto dot = cast<DotOperandEncodingAttr>(enc);
-  return chooseDotLdMatrixLayout(dot, shape);
+  return chooseDotLdMatrixLayout(dot, shape, needTrans);
 }
 
 } // namespace mlir::triton::gpu
