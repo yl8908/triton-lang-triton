@@ -10,6 +10,8 @@ include "mlir/Interfaces/SideEffectInterfaces.td"
 include "triton/Dialect/Triton/IR/TritonInterfaces.td"
 include "ProtonDialect.td"
 include "ProtonAttrDefs.td"
+include "triton/Dialect/Triton/IR/TritonOpInterfaces.td"
+
 
 class TT_Proton_Op<string mnemonic, list<Trait> traits = []> :
     Op<Proton_Dialect, mnemonic, !listconcat(traits, [])> {
@@ -60,6 +62,17 @@ def TT_RecordOp : TT_Proton_Op<"record", [DeclareOpInterfaceMethods<MemoryEffect
     DefaultValuedAttr<GranularityAttr, "Granularity::WARPGROUP">:$granularity
   );
   let assemblyFormat = " `(` operands `)` attr-dict";
+}
+
+
+def TT_InitLocalBufferOp : TT_Proton_Op<"init_local_buffer", [DeclareOpInterfaceMethods<MemoryEffectsOpInterface>]> {
+  let arguments = (ins I32Attr: $bufferSize);
+  let results = (outs TT_PtrLike :$basePtr);
+  let builders = [
+	OpBuilder<(ins "Type":$basePtr, "int32_t":$bufferSize),
+		  [{ build($_builder, $_state, basePtr, $_builder.getI32IntegerAttr(bufferSize)); }]>
+  ];
+  let assemblyFormat = " `(` operands `)` attr-dict `:` type($basePtr)";
 }
 
 #endif // PROTON_OPS

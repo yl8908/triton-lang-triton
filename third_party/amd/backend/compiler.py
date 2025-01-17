@@ -252,6 +252,11 @@ class HIPBackend(BaseBackend):
         passes.common.add_canonicalizer(pm)
         passes.common.add_cse(pm)
         passes.common.add_symbol_dce(pm)
+
+        #TODO: move this into proton backend so call is instead:
+        #proton.passes.add_allocate_proton_smem_buffer(pm)
+        passes.ttgpuir.add_allocate_proton_smem_buffer(pm)
+
         pm.run(mod)
         return mod
 
@@ -273,6 +278,8 @@ class HIPBackend(BaseBackend):
         passes.convert.add_index_to_llvmir(pm)
 
         passes.ttgpuir.add_allocate_shared_memory(pm)
+
+
         ## __HIP_FTZ is used to control the denorm flushing behavior of exp2 op as follows:
         ## 1. If __HIP_FTZ = 1, exp2 flushes denorms in input and output regardless
         ##    of the value of kernel arg `allow_flush_denorm`.
